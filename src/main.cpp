@@ -155,7 +155,8 @@ Material materialFor(const std::string& texture)
     return Soil;
 }
 
-// MX Bikes reads its track files with Windows line endings; with bare "\n" the track is not listed.
+// MX Bikes does not list a track whose .ini lacks the preview picture or the [paint] and [photo]
+// sections. It reads its track files with Windows line endings; with bare "\n" the track is not listed.
 void writeGameText(const fs::path& path, const std::string& text)
 {
     std::string out;
@@ -270,6 +271,24 @@ private:
             }
         paintDecals(out);
         writeTga(work_ / "ground.tga", out);
+        writePreview(out);
+    }
+
+    // The picture shown in the track menu: the ground seen from above.
+    void writePreview(const Image& ground) const
+    {
+        constexpr int SIZE = 1024;
+        const int step = ground.width / SIZE; // the ground is a multiple of SIZE across
+        Image preview(SIZE, SIZE, 3);
+        for (int y = 0; y < SIZE; ++y)
+            for (int x = 0; x < SIZE; ++x) {
+                int sum[3] = {};
+                for (int dy = 0; dy < step; ++dy)
+                    for (int dx = 0; dx < step; ++dx)
+                        for (int c = 0; c < 3; ++c) sum[c] += ground.at(x * step + dx, y * step + dy)[c];
+                for (int c = 0; c < 3; ++c) preview.at(x, y)[c] = static_cast<uint8_t>(sum[c] / (step * step));
+            }
+        writeTga(work_ / name_ / (name_ + ".tga"), preview);
     }
 
     // Track lines, ruts and other pictures painted on the ground: "[x z] angle size stretch picture".
@@ -468,8 +487,10 @@ private:
         writeGameText(work_ / name_ / (name_ + ".ini"),
                   "[info]\nname=" + title + "\nshort_name=" + trim(title.substr(0, 16)) + "\nlength="
                       + std::to_string(static_cast<int>(line_.length())) + "\naltitude=40\n\n[race]\ndefaulteventlaps=10\nreflaptime="
-                      + std::to_string(static_cast<int>(line_.length() / 14)) + "\n\n[ui]\nauthor=Converted from MX Simulator\n"
-                      "location=\n\n[weather]\ncloud_prob = 0.2\nrainy_prob = 0.0\n");
+                      + std::to_string(static_cast<int>(line_.length() / 14)) + "\n\n[ui]\npic=" + name_ + ".tga\npic_info=" + name_
+                      + ".tga\nauthor=Converted from MX Simulator\n"
+                      "location=\n\n[weather]\ncloud_prob = 0.2\nrainy_prob = 0.0\n\n"
+                      "[paint]\ntesting = \nrace = \n\n[photo]\nlong = \nlat = \nangle = \nsteer = -1\n");
 
         auto colour = [](const char* key, const double c[3], double scale) {
             return std::string("\t") + key + "\n\t{\n\t\tred = " + num(c[0] * scale) + "\n\t\tgreen = " + num(c[1] * scale)
@@ -544,7 +565,7 @@ private:
         if (!installRoot_.empty()) {
             target = installRoot_ / name_;
             fs::create_directories(target);
-            for (const char* extension : {".map", ".trh", ".rdf", ".ini", ".amb"})
+            for (const char* extension : {".map", ".trh", ".rdf", ".ini", ".amb", ".tga"})
                 fs::copy_file(work_ / name_ / (name_ + extension), target / (name_ + extension), fs::copy_options::overwrite_existing);
             // The sources run to hundreds of megabytes and the game has what it needs.
             std::error_code error;

@@ -73,3 +73,8 @@ tracked.exe -merge name/name.trh cl name.tcl sa name_start.tcl
 
 The terrain follows. `terrained.exe` writes all five sections empty (one empty tree node).
 
+### Being listed in the track menu
+
+A track whose `.ini` had only `[info]`, `[race]`, `[ui] author/location` and `[weather]` was not listed.
+Adding `[ui] pic` and `pic_info` (a `.tga` beside it), `[paint]` and `[photo]` made it appear, as a
+folder or as a `.pkz`. Which of those the game insists on was not narrowed down.
