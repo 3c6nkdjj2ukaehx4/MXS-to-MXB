@@ -1,7 +1,6 @@
 // Reader for the plain MX Simulator track files. See docs/FORMATS.md.
 #pragma once
 
-#include <optional>
 #include <regex>
 
 #include "common.hpp"
@@ -23,7 +22,6 @@ struct MxsTrack {
     int tileSize = 0;
     std::vector<uint8_t> tiles;  // indices into tileTextures
     std::vector<std::string> tileTextures;
-    std::optional<Image> shading;
     std::vector<MxsStall> stalls;
     std::vector<MxsGate> checkpoints;
     std::vector<int> firstLap, normalLap;
@@ -118,7 +116,6 @@ inline MxsTrack readMxsTrack(const fs::path& folder)
         }
     }
 
-    if (fs::exists(folder / "shading.ppm")) t.shading = readPpm(folder / "shading.ppm");
     if (fs::exists(folder / "timing_gates")) readTimingGates(folder / "timing_gates", t);
     if (fs::exists(folder / "desc")) {
         t.title = readText(folder / "desc");

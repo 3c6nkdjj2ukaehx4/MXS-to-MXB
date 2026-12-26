@@ -7,7 +7,9 @@
 #endif
 
 #include "common.hpp"
+#include "config.hpp"
 #include "mxs.hpp"
+#include "scenery.hpp"
 
 namespace {
 
@@ -15,14 +17,46 @@ enum Material { Soil = 0, Sand, Gravel, Grass, MaterialCount };
 const char* const MATERIAL_NAMES[MaterialCount] = {"soil", "sand", "gravel", "grass"};
 const uint8_t FALLBACK_COLOURS[MaterialCount][3] = {{146, 108, 72}, {196, 168, 112}, {132, 126, 118}, {86, 120, 56}};
 
-constexpr int TEXTURE_SIZE = 4096;    // baked ground texture
-constexpr double TILE_REPEAT = 16.0;  // feet covered by one copy of a tile texture
 constexpr int MASK_SIZE = 1024;
 
 struct Tile {
     Material material = Soil;
     Image texture; // empty when the track uses a texture that ships with the game
 };
+
+// How much picture detail to keep. Meshes and terrain heights are the same in all.
+struct Quality {
+    const char* name;
+    int texture; // largest scenery texture side, 0: as in the source
+    int ground;  // pixels across the baked ground picture
+};
+const Quality QUALITIES[] = {{"original", 0, 8192}, {"high", 2048, 4096}, {"medium", 1024, 4096}, {"low", 512, 2048}};
+
+// Accepts a number from the menu or a name; an empty answer means the first entry.
+const Quality* findQuality(std::string answer)
+{
+    answer = lower(trim(answer));
+    if (answer.empty()) return &QUALITIES[0];
+    int number = 1;
+    for (const Quality& q : QUALITIES)
+        if (answer == q.name || answer == std::to_string(number++)) return &q;
+    return nullptr;
+}
+
+const Quality& askQuality()
+{
+    std::cout << "Quality:\n"
+                 "  1) original  textures as the track has them, sharpest ground (default)\n"
+                 "  2) high      textures up to 2048\n"
+                 "  3) medium    textures up to 1024\n"
+                 "  4) low       textures up to 512, soft ground\n";
+    std::string answer;
+    for (;;) {
+        std::cout << "Choose 1-4 [1]: " << std::flush;
+        if (!readLine(answer)) return QUALITIES[0]; // no keyboard input
+        if (const Quality* q = findQuality(answer)) return *q;
+    }
+}
 
 struct Waypoint {
     Vec2 position;
@@ -123,8 +157,10 @@ Material materialFor(const std::string& texture)
 
 class Converter {
 public:
-    Converter(const fs::path& source, const fs::path& outputRoot, const std::string& requestedName, const fs::path& tools)
-        : source_(fs::absolute(source).lexically_normal()), tools_(tools)
+    // installRoot: MX Bikes' mods\tracks\mx simulator folder, empty to leave the result in the output folder.
+    Converter(const fs::path& source, const fs::path& outputRoot, const std::string& requestedName, const fs::path& tools,
+              const fs::path& installRoot, const Quality& quality)
+        : source_(fs::absolute(source).lexically_normal()), tools_(tools), installRoot_(installRoot), quality_(quality)
     {
         if (!source_.has_filename()) source_ = source_.parent_path();
         name_ = safeName(requestedName.empty() ? source_.filename().string() : requestedName);
@@ -146,7 +182,16 @@ public:
         writeRace();
         writeInfo();
         writeProjects();
+        Scenery scenery(track_, source_, quality_.texture);
+        scenery.load();
         compile();
+        if (!tools_.empty()) {
+            if (!scenery.empty()) {
+                std::cout << "Adding the scenery to the .map\n";
+                scenery.addTo(work_ / name_ / (name_ + ".map"));
+            }
+            install();
+        }
     }
 
 private:
@@ -162,33 +207,14 @@ private:
         return value < static_cast<int>(tiles_.size()) ? value : 0;
     }
 
-    // Finds a texture inside the track folder. Game textures ("@dirt.ppm") are not copied.
-    fs::path findTexture(std::string reference) const
-    {
-        std::replace(reference.begin(), reference.end(), '\\', '/');
-        if (!reference.empty() && reference.front() == '@') {
-            reference.erase(0, 1);
-            const size_t slash = reference.find('/');
-            if (slash == std::string::npos) return {};
-            reference.erase(0, slash + 1);
-        }
-        const fs::path relative = fs::path(reference).lexically_normal();
-        // Stay inside the track folder, whatever the track file says.
-        if (relative.empty() || relative.has_root_path() || *relative.begin() == "..") return {};
-        for (const fs::path& candidate : {source_ / relative, source_ / "tile" / relative.filename()})
-            if (fs::is_regular_file(candidate)) return candidate;
-        return {};
-    }
-
     void loadTiles()
     {
         int missing = 0;
         for (const std::string& reference : track_.tileTextures) {
             Tile tile;
             tile.material = materialFor(reference);
-            const fs::path file = findTexture(reference);
-            if (!file.empty() && lower(file.extension().string()) == ".ppm") tile.texture = readPpm(file);
-            else ++missing;
+            tile.texture = readPicture(findInTrack(source_, reference));
+            if (tile.texture.pixels.empty()) ++missing;
             tiles_.push_back(std::move(tile));
         }
         if (tiles_.empty()) tiles_.push_back({});
@@ -211,22 +237,78 @@ private:
 
     void bakeGround()
     {
-        Image out(TEXTURE_SIZE, TEXTURE_SIZE, 3);
-        for (int y = 0; y < TEXTURE_SIZE; ++y)
-            for (int x = 0; x < TEXTURE_SIZE; ++x) {
-                const double u = (x + 0.5) / TEXTURE_SIZE, v = (y + 0.5) / TEXTURE_SIZE;
-                const Tile& tile = tiles_[tileAt(u, v)];
-                const uint8_t* colour = FALLBACK_COLOURS[tile.material];
-                if (!tile.texture.pixels.empty()) {
-                    double tu = std::fmod(u * track_.size / TILE_REPEAT, 1.0), tv = std::fmod(v * track_.size / TILE_REPEAT, 1.0);
-                    colour = tile.texture.sample(tu, tv);
-                }
-                const uint8_t* shade = track_.shading ? track_.shading->sample(u, v) : nullptr;
-                uint8_t* p = out.at(x, y);
-                for (int c = 0; c < 3; ++c)
-                    p[c] = shade ? static_cast<uint8_t>(std::min(colour[c] * shade[c] * 1.25 / 255.0, 255.0)) : colour[c];
+        const int size = quality_.ground;
+        Image out(size, size, 3);
+        // As in the game, one copy of a tile picture covers two height cells. Shrink each picture to the
+        // pixels that leaves it, so that it averages instead of sparkling.
+        const double repeat = 2 * track_.size / (track_.heights.width - 1); // feet
+        const int across = std::max(1, static_cast<int>(std::ceil(size * repeat / track_.size)));
+        std::vector<Image> small;
+        for (const Tile& tile : tiles_) {
+            if (tile.texture.pixels.empty()) small.emplace_back();
+            else small.push_back(resize(tile.texture, std::min(across, tile.texture.width), std::min(across, tile.texture.height)));
+        }
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) {
+                const double u = (x + 0.5) / size, v = (y + 0.5) / size;
+                const int index = tileAt(u, v);
+                const uint8_t* colour = FALLBACK_COLOURS[tiles_[index].material];
+                if (!small[index].pixels.empty())
+                    colour = small[index].sample(std::fmod(u * track_.size / repeat, 1.0), std::fmod(v * track_.size / repeat, 1.0));
+                std::memcpy(out.at(x, y), colour, 3);
             }
+        paintDecals(out);
         writeTga(work_ / "ground.tga", out);
+    }
+
+    // Track lines, ruts and other pictures painted on the ground: "[x z] angle size stretch picture".
+    void paintDecals(Image& ground) const
+    {
+        if (!fs::is_regular_file(source_ / "decals")) return;
+        const double scale = ground.width / track_.size; // pixels per foot
+        std::map<std::string, Image> pictures;
+        std::istringstream in(readText(source_ / "decals"));
+        std::string line;
+        size_t painted = 0;
+        while (std::getline(in, line)) {
+            std::replace(line.begin(), line.end(), '[', ' ');
+            std::replace(line.begin(), line.end(), ']', ' ');
+            std::istringstream words(line);
+            double x, z, angle, size, stretch;
+            std::string name;
+            if (!(words >> x >> z >> angle >> size >> stretch >> name)) continue;
+            const double length = size * stretch;
+            if (!(size > 0) || !(length > 0) || size > track_.size * 2 || length > track_.size * 2) continue;
+            auto found = pictures.find(name);
+            if (found == pictures.end()) {
+                Image picture = readPicture(findInTrack(source_, name));
+                if (!picture.pixels.empty()) {
+                    auto fit = [](double wanted, int have) { return std::clamp(static_cast<int>(std::ceil(wanted)), 1, have); };
+                    picture = resize(picture, fit(length * scale * 1.5, picture.width), fit(size * scale * 1.5, picture.height));
+                }
+                found = pictures.emplace(name, std::move(picture)).first;
+            }
+            const Image& picture = found->second;
+            if (picture.pixels.empty()) continue;
+
+            const double c = std::cos(angle), s = std::sin(angle);
+            const double reachX = (std::fabs(c) * length + std::fabs(s) * size) / 2;
+            const double reachZ = (std::fabs(s) * length + std::fabs(c) * size) / 2;
+            const int x0 = std::max(0, static_cast<int>((x - reachX) * scale)), x1 = std::min(ground.width - 1, static_cast<int>((x + reachX) * scale));
+            const int z0 = std::max(0, static_cast<int>((z - reachZ) * scale)), z1 = std::min(ground.height - 1, static_cast<int>((z + reachZ) * scale));
+            for (int row = z0; row <= z1; ++row)
+                for (int col = x0; col <= x1; ++col) {
+                    const double dx = (col + 0.5) / scale - x, dz = (row + 0.5) / scale - z;
+                    const double u = (dx * c - dz * s) / length + 0.5, v = (dx * s + dz * c) / size + 0.5;
+                    if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+                    const uint8_t* from = picture.sample(u, v);
+                    if (!from[3]) continue;
+                    uint8_t* to = ground.at(col, row);
+                    for (int k = 0; k < 3; ++k) to[k] = static_cast<uint8_t>((from[k] * from[3] + to[k] * (255 - from[3]) + 127) / 255);
+                }
+            ++painted;
+        }
+        if (painted) std::cout << "Painted " << painted << " decals onto the ground\n";
     }
 
     // Layer masks are 32-bit TGA files whose alpha channel selects the covered area.
@@ -444,6 +526,22 @@ private:
         return {};
     }
 
+    // Copies the files the game loads into its mods folder.
+    void install()
+    {
+        fs::path target = work_ / name_;
+        if (!installRoot_.empty()) {
+            target = installRoot_ / name_;
+            fs::create_directories(target);
+            for (const char* extension : {".map", ".trh", ".rdf", ".ini", ".amb"})
+                fs::copy_file(work_ / name_ / (name_ + extension), target / (name_ + extension), fs::copy_options::overwrite_existing);
+            // The sources run to hundreds of megabytes and the game has what it needs.
+            std::error_code error;
+            fs::remove_all(work_, error);
+        }
+        std::cout << "\nTrack ready: " << target.string() << "\n";
+    }
+
     void compile()
     {
         if (tools_.empty()) {
@@ -469,14 +567,13 @@ private:
             if (code != 0 || !fs::exists(step.product)) fail(step.tool + " failed (exit code " + std::to_string(code) + ")");
         }
         fs::current_path(before);
-        std::cout << "\nTrack ready: " << (work_ / name_).string() << "\n"
-                  << "Copy that folder into Documents\\PiBoSo\\MX Bikes\\mods\\tracks.\n";
 #else
         fail("compiling needs Windows; run build.bat there");
 #endif
     }
 
-    fs::path source_, work_, tools_;
+    fs::path source_, work_, tools_, installRoot_;
+    const Quality& quality_;
     std::string name_;
     MxsTrack track_;
     std::vector<Tile> tiles_;
@@ -486,6 +583,37 @@ private:
     Waypoint gate_;
     double size_ = 0, heightScale_ = 0, finishAt_ = 0;
 };
+
+std::string checkMxBikes(const fs::path& folder)
+{
+    std::error_code error;
+    if (fs::is_directory(folder / "mods", error) || fs::is_directory(folder / "profiles", error)) return "";
+    if (fs::is_regular_file(folder / "mxbikes.exe", error))
+        return "That is the game's program folder. Mods go in the folder under Documents, usually Documents\\PiBoSo\\MX Bikes.";
+    return "That folder has no MX Bikes \"mods\" or \"profiles\" folder in it.";
+}
+
+bool hasTools(const fs::path& folder)
+{
+    std::error_code error;
+    for (const char* tool : {"terrained", "tracked"}) {
+        const std::string exe = std::string(tool) + ".exe";
+        if (!fs::is_regular_file(folder / exe, error) && !fs::is_regular_file(folder / tool / exe, error)) return false;
+    }
+    return true;
+}
+
+// PiBoSo's track tools: beside the program, in a "tools" folder near it, or wherever the user says.
+fs::path findTools()
+{
+    fs::path folder = exeFolder();
+    if (hasTools(folder)) return folder;
+    for (int i = 0; i < 4 && folder.has_relative_path(); ++i, folder = folder.parent_path())
+        if (hasTools(folder / "tools")) return folder / "tools";
+    return rememberedFolder("tools_dir.txt",
+                            "Where are PiBoSo's track tools (terrained.exe and tracked.exe)? They are on the MX Bikes downloads page.",
+                            {}, [](const fs::path& p) { return hasTools(p) ? std::string() : std::string("They are not in that folder."); });
+}
 
 } // namespace
 
@@ -501,16 +629,39 @@ int main(int argc, char** argv)
             }
         return std::string();
     };
-    const std::string name = option("--name"), tools = option("--tools");
-    if (args.size() != 2) {
-        std::cerr << "usage: mxs2mxb <MX Simulator track folder> <output folder> [--tools <PiBoSo track tools>] [--name TrackName]\n";
+    const std::string name = option("--name"), tools = option("--tools"), wanted = option("--quality");
+    const Quality* quality = wanted.empty() ? nullptr : findQuality(wanted);
+    if (args.size() > 2 || (!wanted.empty() && !quality)) {
+        std::cerr << "usage: mxs2mxb [MX Simulator track folder] [output folder] [--tools <PiBoSo track tools>] [--name TrackName]\n"
+                     "               [--quality original|high|medium|low]\n";
         return 2;
     }
+    int status = 0;
     try {
-        Converter(args[0], args[1], name, tools.empty() ? fs::path() : fs::absolute(tools)).run();
+        fs::path output, install;
+        if (args.size() == 2) {
+            output = args[1];
+        } else {
+            const fs::path usual = documentsFolder() / "PiBoSo" / "MX Bikes";
+            const fs::path game = rememberedFolder("mxbikes_dir.txt",
+                                                   "Where is your MX Bikes folder under Documents? (PiBoSo\\MX Bikes)", usual, checkMxBikes);
+            install = game / "mods" / "tracks" / "mx simulator";
+            output = exeFolder() / "work";
+        }
+        std::string track = args.empty() ? std::string() : args[0];
+        if (track.empty()) {
+            std::cout << "MX Simulator track folder to convert (you can drag it onto this window):\n> " << std::flush;
+            std::string answer;
+            if (!readLine(answer) || answer.empty()) fail("no track folder given");
+            track = fs::u8path(answer).string();
+        }
+        if (!quality) quality = &askQuality();
+        const fs::path toolFolder = tools.empty() ? findTools() : fs::absolute(tools);
+        Converter(track, output, name, toolFolder, install, *quality).run();
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";
-        return 1;
+        status = 1;
     }
-    return 0;
+    pauseBeforeClosing();
+    return status;
 }

@@ -55,3 +55,21 @@ terrained.exe track.hmf name/name.map params.ini
 terrained.exe track.tht name/name.trh trh_params.ini     (trh_params.ini needs type=3)
 tracked.exe -merge name/name.trh cl name.tcl sa name_start.tcl
 ```
+
+### `.map` (scenery sections)
+
+`MP2\0`, version 304, then in order:
+
+1. Materials: count, 56-byte records (`flag`, six floats of 1, four zeros, texture number from 1, two zeros).
+2. Vertices: count, then whole arrays of position (3 floats), UV (2), second UV (2), 8 unused bytes,
+   colour (4 floats), normal (3), tangent (4). Metres, y up.
+3. Triangles: count, 3 x u32. Fronts run clockwise seen from the normal's side.
+4. Tree: count, then per node a bounding box (6 floats), two child numbers (node index + 1, 0 = none),
+   triangle count, first triangle, batch count, and per batch
+   `flag, material, first triangle, triangles, first vertex, vertices`.
+5. Textures: count, then per texture `name[100]`, flags (1 = cut-out), width, height, MD5 of the pixels,
+   frame count 0, blob size, `0, 0` (RGBA), raw deflate stream with rows bottom-up, then `0` (no extra
+   maps) and `0` (not animated).
+
+The terrain follows. `terrained.exe` writes all five sections empty (one empty tree node).
+
