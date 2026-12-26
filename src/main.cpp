@@ -155,6 +155,17 @@ Material materialFor(const std::string& texture)
     return Soil;
 }
 
+// MX Bikes reads its track files with Windows line endings; with bare "\n" the track is not listed.
+void writeGameText(const fs::path& path, const std::string& text)
+{
+    std::string out;
+    for (char c : text) {
+        if (c == '\n') out += '\r';
+        out += c;
+    }
+    writeText(path, out);
+}
+
 class Converter {
 public:
     // installRoot: MX Bikes' mods\tracks\mx simulator folder, empty to leave the result in the output folder.
@@ -448,17 +459,17 @@ private:
                "\tdifflat = 0\n\tlanewidth = " + num(spacing) + "\n\tlatshift = 0\n\tside = 0\n";
         for (int i = 0; i < count; ++i) rdf += stall("stall" + std::to_string(i), gates[i].first, gates[i].second);
         rdf += "}\nnum_checkpoints = 0\n";
-        writeText(work_ / name_ / (name_ + ".rdf"), rdf);
+        writeGameText(work_ / name_ / (name_ + ".rdf"), rdf);
     }
 
     void writeInfo()
     {
         const std::string title = track_.title.empty() ? name_ : track_.title;
-        writeText(work_ / name_ / (name_ + ".ini"),
-                  "[info]\nname=" + title + "\nshort_name=" + title.substr(0, 16) + "\nlength="
-                      + std::to_string(static_cast<int>(line_.length())) + "m\naltitude=40\n\n[race]\ndefaulteventlaps=10\nreflaptime="
+        writeGameText(work_ / name_ / (name_ + ".ini"),
+                  "[info]\nname=" + title + "\nshort_name=" + trim(title.substr(0, 16)) + "\nlength="
+                      + std::to_string(static_cast<int>(line_.length())) + "\naltitude=40\n\n[race]\ndefaulteventlaps=10\nreflaptime="
                       + std::to_string(static_cast<int>(line_.length() / 14)) + "\n\n[ui]\nauthor=Converted from MX Simulator\n"
-                      "location=\n\n[weather]\ncloud_prob = 0.2\nrainy_prob = 0.0\n\n[data]\ncode = 2\n");
+                      "location=\n\n[weather]\ncloud_prob = 0.2\nrainy_prob = 0.0\n");
 
         auto colour = [](const char* key, const double c[3], double scale) {
             return std::string("\t") + key + "\n\t{\n\t\tred = " + num(c[0] * scale) + "\n\t\tgreen = " + num(c[1] * scale)
@@ -472,7 +483,7 @@ private:
             amb += "\tfog\n\t{\n\t\tdensity = 0.0008\n\t\tred = " + num(fog[0]) + "\n\t\tgreen = " + num(fog[1]) + "\n\t\tblue = " + num(fog[2])
                  + "\n\t}\n}\n";
         }
-        writeText(work_ / name_ / (name_ + ".amb"), amb);
+        writeGameText(work_ / name_ / (name_ + ".amb"), amb);
     }
 
     void writeProjects()

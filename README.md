@@ -1,72 +1,91 @@
 # MXS-to-MXB
 
-Converts an MX Simulator track into an MX Bikes track. The reverse direction is
-[MXB-to-MXS](../../../MXB-to-MXS).
+Turns an **MX Simulator** track into an **MX Bikes** track and puts it in your game for you.
 
-## Protected tracks
+Going the other way? Use [MXB-to-MXS](https://github.com/3c6nkdjj2ukaehx4/MXB-to-MXS).
 
-Only plain, unpacked track folders are read. `.scram` and other protected tracks are not supported and
-will not be: creators protect their tracks for a reason. Only convert tracks you have permission to
-use, and do not redistribute someone else's work without their consent.
+## What you need
 
-## Build
+- Windows
+- MX Bikes
+- An MX Simulator track as a normal folder. Open it and you should see a `terrain.hf` file inside.
+- **PiBoSo's track tools.** Download "track tools" from the
+  [MX Bikes downloads page](https://www.mx-bikes.com/?page=downloads) and unzip them into a folder
+  called `tools` next to `mxs2mxb.exe`.
 
-Windows with Visual Studio 2022 and CMake:
+Locked tracks (`.scram`) do not work, and never will. Creators protect their work for a reason.
+
+## How to use it
+
+1. Double-click `mxs2mxb.exe`.
+2. **First time only:** it asks for your MX Bikes folder **in Documents**. It is usually
+   `Documents\PiBoSo\MX Bikes`. This is *not* the folder where the game is installed.
+   Press Enter if the one it suggests is right.
+3. Drag your MX Simulator track folder onto the window and press Enter.
+4. Pick a quality. If you are not sure, just press Enter.
+5. Wait until it says **Track ready**. This can take a few minutes.
+6. Start MX Bikes. Look for the track under **mx simulator** in the track list.
+
+That is it. You do not need to copy any files.
+
+If it asks where the track tools are, type the folder you unzipped them into.
+
+## Quality
+
+| Pick | What you get |
+|---|---|
+| **1 – Original** (default) | Sharpest. Biggest files, slowest to load. |
+| 2 – High | A bit smaller |
+| 3 – Medium | Smaller again |
+| 4 – Low | Smallest and fastest, but blurry |
+
+If the game stutters, crashes or takes too long to load, convert the track again with a lower number.
+
+## What you get
+
+| Comes across | Does not come across |
+|---|---|
+| Jumps and ground shape | Sky |
+| Ground textures, ruts and painted lines | Dirt spray effects, sounds, cameras |
+| Trees, buildings, banners and other objects | Start gate model, flaggers, lap boards |
+| Start gate position, finish and lap timing | Shine and bump effects, moving textures |
+
+Good to know:
+
+- You can ride **through** trees and other objects.
+- Flat pictures that always face you in MX Simulator (often trees) become two crossed panels.
+- Things that come with MX Simulator itself, not with the track, are left out.
+
+## Problems
+
+**The track is not in the list.** Restart MX Bikes. Check that there is a folder with your track's name
+in `Documents\PiBoSo\MX Bikes\mods\tracks\mx simulator`.
+
+**It saved the wrong game folder.** Delete `mxbikes_dir.txt` (next to `mxs2mxb.exe`) and run it again.
+
+**The race line looks wrong somewhere.** It is worked out from the track's checkpoints. Where there are
+few of them, fix it in PiBoSo's TrackEd.
+
+## For developers
+
+Build with Visual Studio 2022 and CMake. The program ends up at `build\Release\mxs2mxb.exe`.
 
 ```
 cmake -S . -B build
 cmake --build build --config Release
 ```
 
-## Use
-
-MX Bikes tracks are compiled by PiBoSo's own track tools, which are not included here. Download
-"track tools" from the [MX Bikes downloads page](https://www.mx-bikes.com/?page=downloads) and unzip
-them into a `tools` folder beside the program or a few folders above it (`terrained\` and `tracked\`
-subfolders are fine). If they are somewhere else, the program asks where.
-
-Run `build\Release\mxs2mxb.exe`. The first time, it asks for your MX Bikes folder under Documents
-(`Documents\PiBoSo\MX Bikes`, not the game's program folder) and saves the answer in
-`mxbikes_dir.txt` beside the executable. Delete that file to be asked again. It then asks for the track
-folder (or drag one onto the program) and the quality, and installs the track into
-`mods\tracks\mx simulator`, where the game lists it.
+Command line, to skip the questions:
 
 ```
-mxs2mxb.exe ["MX Simulator track folder"] ["output folder"] [--quality original|high|medium|low] [--name TrackName] [--tools <folder>]
+mxs2mxb.exe ["track folder"] ["output folder"] [--quality original|high|medium|low] [--name TrackName] [--tools <folder>]
 ```
 
-With an output folder, nothing is installed: the track sources and the built track (`<name>\<name>`)
-are left there.
+Giving an output folder installs nothing. The track files (heightmap, masks, ground picture) and the
+built track are left there. After editing them, `build.bat` rebuilds the terrain, but without the objects;
+run the converter again to get those back.
 
-| Quality | Scenery textures | Ground picture |
-|---|---|---|
-| original (default) | source size, rounded up to a power of two | 8192 pixels across |
-| high | up to 2048 | 4096 |
-| medium | up to 1024 | 4096 |
-| low | up to 512 | 2048 |
-
-A detailed track at original quality is large (SimBros Steeze Facility: about 240 MB).
-
-## What is converted
-
-| Converted | Not converted |
-|---|---|
-| Terrain heights and size | Start gate models, flaggers, lap boards |
-| Ground textures and decals, painted into one picture | Roost effects, skybox, sounds, cameras |
-| Sand, grass and gravel as MX Bikes materials | Per-texture friction values |
-| Statues and billboards with their textures | Collision with objects (you ride through them) |
-| Start gate, race centerline, finish, splits, pit stalls | Track cutting checkpoints |
-| Sun and ambient light, track name | Normal and specular maps, animated textures |
-
-Billboards, which always face the camera in MX Simulator, become two crossed panels. Only files inside
-the track folder are used, so objects and ground textures that ship with MX Simulator are left out or
-replaced by plain colours. The centerline is fitted through the checkpoints, so check it in TrackEd if
-a section with few checkpoints looks wrong.
-
-## Status
-
-Tested on SimBrosSteezeFacility: all PiBoSo build steps succeed and the result opens correctly in
-PiBoSo's Map Viewer. **Not yet tested inside MX Bikes.**
-
-File format notes: [docs/FORMATS.md](docs/FORMATS.md). PNG support:
+File format notes are in [docs/FORMATS.md](docs/FORMATS.md). PNG support is
 [lodepng](https://github.com/lvandeve/lodepng) (zlib license).
+
+Only convert tracks you have permission to use, and do not share someone else's work without asking.
