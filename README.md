@@ -28,7 +28,9 @@ Locked tracks (`.scram`) do not work, and never will. Creators protect their wor
 
 That is it. You do not need to copy any files.
 
-If it asks where the track tools are, type the folder you unzipped them into.
+If it asks where the track tools are, type the folder you unzipped them into. If it asks where MX Bikes is
+installed, type the game's program folder (the one with `mxbikes.exe`). It needs that for the sky and
+normally finds it by itself through Steam.
 
 ## Quality
 
@@ -45,10 +47,11 @@ If the game stutters, crashes or takes too long to load, convert the track again
 
 | Comes across | Does not come across |
 |---|---|
-| Jumps and ground shape | Sky |
-| Ground textures, ruts and painted lines | Dirt spray effects, sounds, cameras |
-| Trees, buildings, banners and other objects | Start gate model, flaggers, lap boards |
-| Start gate position, finish and lap timing | Shine and bump effects, moving textures |
+| Jumps and ground shape | Dirt spray effects, sounds, cameras |
+| Ground textures, ruts and painted lines | Start gate model, flaggers, lap boards |
+| Trees, buildings, banners and other objects | Shine and bump effects, moving textures |
+| Start gate position, finish and lap timing | |
+| The sky (the normal MX Bikes sky if the track has none) | |
 
 Good to know:
 

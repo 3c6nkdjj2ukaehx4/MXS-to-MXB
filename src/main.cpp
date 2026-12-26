@@ -10,6 +10,7 @@
 #include "config.hpp"
 #include "mxs.hpp"
 #include "scenery.hpp"
+#include "sky.hpp"
 
 namespace {
 
@@ -192,6 +193,7 @@ public:
         writeMasks();
         buildCenterline();
         writeRace();
+        hasSky_ = writeSky(track_, source_, work_ / name_, quality_.texture);
         writeInfo();
         writeProjects();
         Scenery scenery(track_, source_, quality_.texture);
@@ -498,11 +500,14 @@ private:
         };
         std::string amb = "sun_position\n{\n\tx = " + num(track_.sun[0] * 10) + "\n\ty = " + num(track_.sun[1] * 10)
                         + "\n\tz = " + num(-track_.sun[2] * 10) + "\n}\n";
+        if (hasSky_) amb += "background = background.edf\n";
         const double fog[3] = {0.7, 0.7, 0.85};
         for (const auto& [weather, scale] : {std::pair<const char*, double>{"clear", 1.0}, {"cloudy", 0.6}, {"rainy", 0.45}}) {
             amb += std::string(weather) + "\n{\n" + colour("ambient", track_.ambient, 1.0) + colour("sun_color", track_.sunColour, scale);
             amb += "\tfog\n\t{\n\t\tdensity = 0.0008\n\t\tred = " + num(fog[0]) + "\n\t\tgreen = " + num(fog[1]) + "\n\t\tblue = " + num(fog[2])
-                 + "\n\t}\n}\n";
+                 + "\n\t}\n";
+            if (hasSky_) amb += "\tsky = clearsky.edf\n\tsky_rot = 0\n";
+            amb += "}\n";
         }
         writeGameText(work_ / name_ / (name_ + ".amb"), amb);
     }
@@ -567,6 +572,9 @@ private:
             fs::create_directories(target);
             for (const char* extension : {".map", ".trh", ".rdf", ".ini", ".amb", ".tga"})
                 fs::copy_file(work_ / name_ / (name_ + extension), target / (name_ + extension), fs::copy_options::overwrite_existing);
+            if (hasSky_)
+                for (const char* model : {"clearsky.edf", "background.edf"})
+                    fs::copy_file(work_ / name_ / model, target / model, fs::copy_options::overwrite_existing);
             // The sources run to hundreds of megabytes and the game has what it needs.
             std::error_code error;
             fs::remove_all(work_, error);
@@ -614,6 +622,7 @@ private:
     Centerline line_;
     Waypoint gate_;
     double size_ = 0, heightScale_ = 0, finishAt_ = 0;
+    bool hasSky_ = false;
 };
 
 std::string checkMxBikes(const fs::path& folder)

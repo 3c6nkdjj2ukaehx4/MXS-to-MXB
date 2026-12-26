@@ -26,6 +26,7 @@ struct MxsTrack {
     std::vector<MxsGate> checkpoints;
     std::vector<int> firstLap, normalLap;
     std::string title;
+    std::string sky[5];          // sky box pictures: north, east, south, west, up
     double sun[3] = {-0.68, 0.4, 0.55}; // x, up, z (south)
     double sunColour[3] = {1, 1, 1}, ambient[3] = {0.35, 0.35, 0.35};
 };
@@ -133,6 +134,9 @@ inline MxsTrack readMxsTrack(const fs::path& folder)
             auto v = numbersIn(rest);
             double* target = key == "sun_vector" ? t.sun : key == "sun_color" ? t.sunColour : key == "ambient" ? t.ambient : nullptr;
             if (target && v.size() >= 3) std::copy(v.begin(), v.begin() + 3, target);
+            const char* const sides[5] = {"sky_n", "sky_e", "sky_s", "sky_w", "sky_u"};
+            for (int i = 0; i < 5; ++i)
+                if (key == sides[i]) t.sky[i] = trim(rest);
         }
     }
     return t;
