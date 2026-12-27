@@ -135,7 +135,7 @@ inline void sampleSkyBox(const std::array<Image, 5>& sides, double x, double y, 
 
 // The dome's picture: once round it from left to right, the horizon in the first row and the zenith in
 // the last (the stock dome's own mapping).
-inline std::vector<uint8_t> domePicture(const std::array<Image, 5>& sides, int width, int height)
+inline std::vector<uint8_t> domePicture(const std::array<Image, 5>& sides, int width, int height, double turned)
 {
     // Picture height (0..1) against degrees above the horizon, read off the stock dome's vertices.
     static const double table[][2] = {{0.002, 0},    {0.225, 13.4}, {0.436, 26.6}, {0.482, 31.7}, {0.65, 42.4},
@@ -151,13 +151,33 @@ inline std::vector<uint8_t> domePicture(const std::array<Image, 5>& sides, int w
             }
         const double elevation = rad(degrees);
         for (int column = 0; column < width; ++column) {
-            // Halfway across is east, and the picture runs on towards north.
-            const double azimuth = ((column + 0.5) / width - 0.5) * 2 * PI;
+            // Halfway across is the model's own east and the picture runs on towards its north; the
+            // model is then turned by `turned`.
+            const double azimuth = ((column + 0.5) / width - 0.5) * 2 * PI - turned;
             sampleSkyBox(sides, std::cos(elevation) * std::cos(azimuth), std::sin(elevation), -std::cos(elevation) * std::sin(azimuth),
                          &out[(static_cast<size_t>(row) * width + column) * 4]);
         }
     }
     return out;
+}
+
+// How far the dome model is turned from north: from the matrix of the object stored after the
+// triangles. An .edf has 72 bytes per vertex.
+inline double domeTurn(const std::vector<uint8_t>& dome)
+{
+    auto u32 = [&dome](uint64_t at) {
+        uint32_t v = 0;
+        if (at + 4 <= dome.size()) std::memcpy(&v, &dome[static_cast<size_t>(at)], 4);
+        return v;
+    };
+    const uint64_t counts = 32 + 56ull * u32(28), triangles = counts + 4 + 72ull * u32(counts);
+    const uint64_t matrix = triangles + 4 + 12ull * u32(triangles) + 4 + 104;
+    float x = 1, z = 0;
+    if (matrix + 12 <= dome.size()) {
+        std::memcpy(&x, &dome[static_cast<size_t>(matrix)], 4);
+        std::memcpy(&z, &dome[static_cast<size_t>(matrix + 8)], 4);
+    }
+    return std::atan2(z, x);
 }
 
 // Replaces the picture of the stock dome, the last thing in the file. False if the file is not as expected.
@@ -220,7 +240,7 @@ inline bool writeSky(const MxsTrack& track, const fs::path& source, const fs::pa
     }
     // quality is the largest scenery texture side: 0 (original), 2048, 1024 or 512.
     const int width = quality == 0 ? 8192 : quality == 512 ? 2048 : 4096;
-    if (complete && repaintDome(dome, domePicture(sides, width, width / 4), width, width / 4))
+    if (complete && repaintDome(dome, domePicture(sides, width, width / 4, domeTurn(dome)), width, width / 4))
         std::cout << "Sky: made from the track's sky pictures\n";
     else
         std::cout << "Sky: the stock MX Bikes sky (the track has none of its own)\n";

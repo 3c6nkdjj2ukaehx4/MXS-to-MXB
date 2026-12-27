@@ -85,5 +85,6 @@ The `.amb` names a dome for each weather: `sky = clearsky.edf`, `sky_rot`. Witho
 An `.edf` begins `EDF\0`, a bounding box, then materials and vertex arrays laid out as in the `.map`;
 its pictures use the same record as `.map` textures. The stock dome (in `tracks.pkz`) has one picture,
 last in the file: left to right once round (`u = atan2(z, x) / 2 pi + 0.5`, x east, z north), horizon in
-the first stored row. The area below the horizon is a second model, named by `background =` at the top
+the first stored row,
+and the model is turned about 65 degrees by the matrix stored after its triangles. The area below the horizon is a second model, named by `background =` at the top
 level of the `.amb`. MX Simulator's sky is a box of five pictures (`sky_n/e/s/w/u` in `lighting`).
